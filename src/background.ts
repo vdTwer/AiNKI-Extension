@@ -1,12 +1,10 @@
-// @ts-check
 /**
  * Right-click menus. A click makes a draft and opens the popup with it;
  * the card is only created when the user saves there.
  */
-import { newDraft } from "./lib/card.js";
+import { newDraft, type Draft } from "./lib/card.js";
 
-/** @type {import("./lib/card.js").Draft | undefined} */
-let pending;
+let pending: Draft | undefined;
 
 browser.runtime.onInstalled.addListener(({ reason }) => {
   browser.menus.create({ id: "selection", title: "Add selection to AiNKI", contexts: ["selection"] });
@@ -25,7 +23,7 @@ browser.menus.onClicked.addListener((info, tab) => {
 });
 
 // The popup asks once for the draft a right-click made.
-browser.runtime.onMessage.addListener((msg) => {
+browser.runtime.onMessage.addListener((msg: unknown) => {
   if (msg !== "take-pending") return undefined;
   const d = pending;
   pending = undefined;
