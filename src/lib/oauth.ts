@@ -1,4 +1,3 @@
-// @ts-check
 /**
  * Sign-in to an AiNKI server the way Claude connects: OAuth 2.1 with
  * dynamic client registration, PKCE (S256) and rotating refresh tokens.
@@ -6,31 +5,30 @@
  * (and can be revoked) under Settings → Agent access.
  */
 
-/**
- * @typedef {object} Session
- * @property {string} server     Origin of the AiNKI server.
- * @property {string} clientId
- * @property {string} access
- * @property {string} refresh
- * @property {number} expiresAt  Milliseconds since the epoch.
- */
+export interface Session {
+  /** Origin of the AiNKI server. */
+  server: string;
+  clientId: string;
+  access: string;
+  refresh: string;
+  /** Milliseconds since the epoch. */
+  expiresAt: number;
+}
 
-/** @typedef {(input: string, init?: RequestInit) => Promise<Response>} Fetch */
+export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export const CLIENT_NAME = "AiNKI for Firefox";
 
-/** @param {Uint8Array} bytes */
-export function base64url(bytes) {
+export function base64url(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 
 /** 32 random bytes, base64url: 43 characters, the shortest PKCE verifier. */
-export function randomString() {
+export function randomString(): string {
   return base64url(crypto.getRandomValues(new Uint8Array(32)));
 }
 
-/** @param {string} verifier */
-export async function pkceChallenge(verifier) {
+export async function pkceChallenge(verifier: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
   return base64url(new Uint8Array(digest));
 }
@@ -38,12 +36,11 @@ export async function pkceChallenge(verifier) {
 /**
  * The origin of what the user typed: "cards.example.com/" becomes
  * "https://cards.example.com". Plain http only for the user's own machine.
- * @param {string} input
  */
-export function normalizeServer(input) {
+export function normalizeServer(input: string): string {
   const raw = input.trim();
   if (!raw) throw new Error("Enter your AiNKI address.");
-  let url;
+  let url: URL;
   try {
     url = new URL(/^[a-z]+:\/\//i.test(raw) ? raw : `https://${raw}`);
   } catch {
@@ -56,11 +53,10 @@ export function normalizeServer(input) {
   return url.origin;
 }
 
-/**
- * @param {string} server
- * @param {{clientId: string, redirectUri: string, challenge: string, state: string}} p
- */
-export function authorizeUrl(server, p) {
+export function authorizeUrl(
+  server: string,
+  p: { clientId: string; redirectUri: string; challenge: string; state: string },
+): string {
   const q = new URLSearchParams({
     response_type: "code",
     client_id: p.clientId,
@@ -74,10 +70,9 @@ export function authorizeUrl(server, p) {
 
 /**
  * The code from the URL the server redirected to.
- * @param {string} url
- * @param {string} state  The state sent with the request.
+ * @param state  The state sent with the request.
  */
-export function codeFromRedirect(url, state) {
+export function codeFromRedirect(url: string, state: string): string {
   const q = new URL(url).searchParams;
   if (q.get("state") !== state) throw new Error("The sign-in answer did not match the request. Try again.");
   const error = q.get("error");
@@ -88,75 +83,73 @@ export function codeFromRedirect(url, state) {
   return code;
 }
 
-/**
- * The error text of a failed response, from `{error_description}` or `{error}`.
- * @param {Response} res
- */
-export async function errorText(res) {
+/** The error text of a failed response, from `{error_description}` or `{error}`. */
+export async function errorText(res: Response): Promise<string> {
   try {
-    const body = await res.json();
+    const body: { error?: string; error_description?: string } = await res.json();
     return body.error_description || body.error || `HTTP ${res.status}`;
   } catch {
     return `HTTP ${res.status}`;
   }
 }
 
-/**
- * @param {Fetch} fetchFn
- * @param {string} server
- * @param {string} redirectUri
- * @returns {Promise<string>} the client id
- */
-export async function register(fetchFn, server, redirectUri) {
+/** @returns the client id */
+export async function register(fetchFn: Fetch, server: string, redirectUri: string): Promise<string> {
   const res = await fetchFn(`${server}/oauth/register`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ client_name: CLIENT_NAME, redirect_uris: [redirectUri], token_endpoint_auth_method: "none" }),
   });
   if (!res.ok) throw new Error(`AiNKI refused to register the extension: ${await errorText(res)}`);
-  return (await res.json()).client_id;
+  const registered: { client_id: string } = await res.json();
+  return registered.client_id;
 }
 
-/**
- * Call the token endpoint and turn its answer into a session.
- * @param {Fetch} fetchFn
- * @param {string} server
- * @param {string} clientId
- * @param {Record<string, string>} form
- * @param {number} now
- * @returns {Promise<Session>}
- */
-async function tokens(fetchFn, server, clientId, form, now) {
+/** Call the token endpoint and turn its answer into a session. */
+async function tokens(
+  fetchFn: Fetch,
+  server: string,
+  clientId: string,
+  form: Record<string, string>,
+  now: number,
+): Promise<Session> {
   const res = await fetchFn(`${server}/oauth/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ client_id: clientId, ...form }).toString(),
   });
   if (!res.ok) throw new TokenError(await errorText(res), res.status);
-  const t = await res.json();
+  const t: { access_token: string; refresh_token: string; expires_in: number } = await res.json();
   return { server, clientId, access: t.access_token, refresh: t.refresh_token, expiresAt: now + t.expires_in * 1000 };
 }
 
 /** The token endpoint said no: the connection is gone, sign in again. */
 export class TokenError extends Error {
-  /** @param {string} message @param {number} status */
-  constructor(message, status) {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
     super(message);
     this.status = status;
   }
 }
 
-/**
- * Run the whole sign-in: register, let the user allow it, swap the code.
- * @param {object} p
- * @param {string} p.server  From {@link normalizeServer}.
- * @param {Fetch} p.fetchFn
- * @param {string} p.redirectUri  `browser.identity.getRedirectURL()`
- * @param {(url: string) => Promise<string>} p.authorize  Opens the page, resolves to the redirect URL.
- * @param {() => number} [p.now]
- * @returns {Promise<Session>}
- */
-export async function connect({ server, fetchFn, redirectUri, authorize, now = Date.now }) {
+/** Run the whole sign-in: register, let the user allow it, swap the code. */
+export async function connect({
+  server,
+  fetchFn,
+  redirectUri,
+  authorize,
+  now = Date.now,
+}: {
+  /** From {@link normalizeServer}. */
+  server: string;
+  fetchFn: Fetch;
+  /** `browser.identity.getRedirectURL()` */
+  redirectUri: string;
+  /** Opens the page, resolves to the redirect URL. */
+  authorize: (url: string) => Promise<string>;
+  now?: () => number;
+}): Promise<Session> {
   const clientId = await register(fetchFn, server, redirectUri);
   const verifier = randomString();
   const state = randomString();
@@ -172,23 +165,16 @@ export async function connect({ server, fetchFn, redirectUri, authorize, now = D
   );
 }
 
-/**
- * Swap the refresh token for new ones (the old one stops working).
- * @param {Fetch} fetchFn
- * @param {Session} s
- * @param {number} now
- */
-export function refresh(fetchFn, s, now) {
+/** Swap the refresh token for new ones (the old one stops working). */
+export function refresh(fetchFn: Fetch, s: Session, now: number): Promise<Session> {
   return tokens(fetchFn, s.server, s.clientId, { grant_type: "refresh_token", refresh_token: s.refresh }, now);
 }
 
 /**
  * End the connection on the server. Best effort: the session is dropped
  * locally either way.
- * @param {Fetch} fetchFn
- * @param {Session} s
  */
-export async function revoke(fetchFn, s) {
+export async function revoke(fetchFn: Fetch, s: Session): Promise<void> {
   try {
     await fetchFn(`${s.server}/oauth/revoke`, {
       method: "POST",

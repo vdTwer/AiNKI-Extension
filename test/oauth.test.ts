@@ -9,6 +9,7 @@ import {
   randomString,
   refresh,
   TokenError,
+  type Fetch,
 } from "../src/lib/oauth.js";
 
 test("PKCE challenge is unpadded base64url SHA-256", async () => {
@@ -56,21 +57,24 @@ test("redirects are checked before their code is used", () => {
   assert.throws(() => codeFromRedirect("https://r.org/?state=s", "s"), /no authorization code/);
 });
 
-/** A fake AiNKI that records calls. */
-function fakeServer(routes) {
-  const calls = [];
-  const fetchFn = async (url, init = {}) => {
-    calls.push({ url, ...init });
-    const path = new URL(url).pathname;
-    const [status, body] = routes[path](init);
+type Route = (init: RequestInit) => [status: number, body: unknown];
+
+/** A fake AiNKI that records the request bodies. */
+function fakeServer(routes: Record<string, Route>) {
+  const bodies: string[] = [];
+  const fetchFn: Fetch = async (url, init = {}) => {
+    bodies.push(String(init.body));
+    const route = routes[new URL(url).pathname];
+    if (!route) throw new Error(`no route for ${url}`);
+    const [status, body] = route(init);
     return new Response(JSON.stringify(body), { status });
   };
-  return { calls, fetchFn };
+  return { bodies, fetchFn };
 }
 
 test("connect registers, asks the user and swaps the code with the verifier", async () => {
-  let sentUrl;
-  const { calls, fetchFn } = fakeServer({
+  let sentUrl = new URL("about:blank");
+  const { bodies, fetchFn } = fakeServer({
     "/oauth/register": () => [201, { client_id: "cid" }],
     "/oauth/token": () => [200, { access_token: "at", refresh_token: "rt", expires_in: 3600 }],
   });
@@ -85,11 +89,11 @@ test("connect registers, asks the user and swaps the code with the verifier", as
     now: () => 1000,
   });
   assert.deepEqual(s, { server: "https://c.org", clientId: "cid", access: "at", refresh: "rt", expiresAt: 3_601_000 });
-  assert.deepEqual(JSON.parse(calls[0].body).redirect_uris, ["https://ext.extensions.allizom.org/"]);
-  const form = new URLSearchParams(calls[1].body);
+  assert.deepEqual(JSON.parse(bodies[0] ?? "").redirect_uris, ["https://ext.extensions.allizom.org/"]);
+  const form = new URLSearchParams(bodies[1]);
   assert.equal(form.get("code"), "thecode");
   assert.equal(form.get("client_id"), "cid");
-  assert.equal(await pkceChallenge(form.get("code_verifier")), sentUrl.searchParams.get("code_challenge"));
+  assert.equal(await pkceChallenge(form.get("code_verifier") ?? ""), sentUrl.searchParams.get("code_challenge"));
 });
 
 test("a refused refresh is a TokenError with the server's reason", async () => {
