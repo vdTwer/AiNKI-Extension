@@ -1,20 +1,15 @@
-// @ts-check
 /**
  * The AiNKI REST API (/api/v1), with the OAuth session kept fresh.
  */
-import { refresh, TokenError } from "./oauth.js";
+import type { CardBody } from "./card.js";
+import { refresh, TokenError, type Fetch, type Session } from "./oauth.js";
 
-/** @typedef {import("./oauth.js").Session} Session */
-/** @typedef {import("./oauth.js").Fetch} Fetch */
-
-/**
- * Where the session lives: `browser.storage.local` in the extension, a map
- * in tests.
- * @typedef {object} SessionStore
- * @property {() => Promise<Session | undefined>} load
- * @property {(s: Session) => Promise<void>} save
- * @property {() => Promise<void>} clear
- */
+/** Where the session lives: `browser.storage.local` in the extension, a map in tests. */
+export interface SessionStore {
+  load: () => Promise<Session | undefined>;
+  save: (s: Session) => Promise<void>;
+  clear: () => Promise<void>;
+}
 
 /** The user has to connect (again) on the options page. */
 export class NotConnected extends Error {
@@ -27,20 +22,17 @@ export class NotConnected extends Error {
 const MARGIN_MS = 60_000;
 
 export class Api {
-  /**
-   * @param {object} p
-   * @param {SessionStore} p.store
-   * @param {Fetch} p.fetchFn
-   * @param {() => number} [p.now]
-   */
-  constructor({ store, fetchFn, now = Date.now }) {
+  readonly store: SessionStore;
+  readonly fetchFn: Fetch;
+  readonly now: () => number;
+
+  constructor({ store, fetchFn, now = Date.now }: { store: SessionStore; fetchFn: Fetch; now?: () => number }) {
     this.store = store;
     this.fetchFn = fetchFn;
     this.now = now;
   }
 
-  /** @returns {Promise<Session>} */
-  async session() {
+  async session(): Promise<Session> {
     const s = await this.store.load();
     if (!s) throw new NotConnected();
     return s;
@@ -48,9 +40,9 @@ export class Api {
 
   /**
    * A session with a usable access token, refreshed if it is (nearly) out.
-   * @param {boolean} [force]  Refresh even if it looks valid.
+   * @param force  Refresh even if it looks valid.
    */
-  async fresh(force = false) {
+  async fresh(force = false): Promise<Session> {
     const s = await this.session();
     if (!force && s.expiresAt - MARGIN_MS > this.now()) return s;
     try {
@@ -67,18 +59,11 @@ export class Api {
     }
   }
 
-  /**
-   * @param {string} method
-   * @param {string} path  Below /api/v1.
-   * @param {{json?: unknown, blob?: Blob}} [body]
-   */
-  async call(method, path, body = {}) {
-    /** @param {Session} s */
-    const send = (s) => {
-      /** @type {Record<string, string>} */
-      const headers = { Authorization: `Bearer ${s.access}` };
-      /** @type {BodyInit | undefined} */
-      let payload;
+  /** @param path  Below /api/v1. */
+  async call<T>(method: string, path: string, body: { json?: unknown; blob?: Blob } = {}): Promise<T> {
+    const send = (s: Session) => {
+      const headers: Record<string, string> = { Authorization: `Bearer ${s.access}` };
+      let payload: BodyInit | null = null;
       if (body.json !== undefined) {
         headers["Content-Type"] = "application/json";
         payload = JSON.stringify(body.json);
@@ -94,7 +79,7 @@ export class Api {
     if (!res.ok) {
       let msg = `AiNKI answered ${res.status}.`;
       try {
-        const e = await res.json();
+        const e: { error?: string } = await res.json();
         if (e.error) msg = e.error.charAt(0).toUpperCase() + e.error.slice(1);
       } catch {
         // Not JSON (a proxy's error page): keep the status.
@@ -104,36 +89,23 @@ export class Api {
     return res.json();
   }
 
-  /** @returns {Promise<{id: number, name: string}[]>} */
-  decks() {
+  decks(): Promise<{ id: number; name: string }[]> {
     return this.call("GET", "/decks");
   }
 
-  /**
-   * @param {number} deckId
-   * @param {import("./card.js").CardBody} card
-   */
-  createCard(deckId, card) {
+  createCard(deckId: number, card: CardBody): Promise<unknown> {
     return this.call("POST", `/decks/${deckId}/cards`, { json: card });
   }
 
-  /**
-   * @param {Blob} blob
-   * @returns {Promise<{image_id: string}>}
-   */
-  uploadImage(blob) {
+  uploadImage(blob: Blob): Promise<{ image_id: string }> {
     return this.call("POST", "/images", { blob });
   }
 }
 
-/**
- * A session store on `browser.storage.local`.
- * @param {typeof browser.storage.local} area
- * @returns {SessionStore}
- */
-export function storageStore(area) {
+/** A session store on `browser.storage.local`. */
+export function storageStore(area: browser.storage.StorageArea): SessionStore {
   return {
-    load: async () => (await area.get("session")).session,
+    load: async () => (await area.get("session"))["session"] as Session | undefined,
     save: (s) => area.set({ session: s }),
     clear: () => area.remove("session"),
   };

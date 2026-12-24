@@ -1,0 +1,14 @@
+{
+  // The extension's scripts, types stripped and nothing else changed, so the
+  // code AMO reviews reads like the source.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["firefox-webext-browser"],
+    "noEmit": false,
+    "rootDir": "src",
+    "outDir": "dist/src",
+    "removeComments": false,
+    "newLine": "lf"
+  },
+  "include": ["src"]
+}

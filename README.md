@@ -16,24 +16,32 @@ Turn what you read into flashcards. Select text or right-click an image on any p
 
 ```mermaid
 flowchart LR
-    page["Web page"] -- "selection, image" --> bg["background.js<br/>right-click menus"]
+    page["Web page"] -- "selection, image" --> bg["background.ts<br/>right-click menus"]
     bg --> popup["Popup<br/>edit, Ctrl+Enter"]
     page -- "selection (shortcut)" --> popup
     options["Options page<br/>connect"] -- "OAuth + PKCE" --> server["AiNKI server"]
     popup -- "REST /api/v1" --> server
 ```
 
-Plain ES modules with JSDoc types, no build step, no npm. `src/lib` holds the logic (`oauth.js`, `api.js`, `card.js`), tested with Node's built-in runner.
+TypeScript in strict mode, built with [Bun](https://bun.sh) (pinned by `bun.lock`). `tsc` only strips the types: nothing is bundled or minified, so `dist/` reads like `src/`. `src/lib` holds the logic (`oauth.ts`, `api.ts`, `card.ts`), tested with `bun test`.
 
 ## Install for development
 
-1. Open `about:debugging#/runtime/this-firefox` → *Load Temporary Add-on…* → pick `manifest.json`.
+1. Build the extension (Bun 1.4.5):
+
+   ```sh
+   bun install --frozen-lockfile
+   bun run build
+   ```
+
+   Open `about:debugging#/runtime/this-firefox` → *Load Temporary Add-on…* → pick `dist/manifest.json`. Run `bun run build` again after a change and click *Reload*.
 2. The options page opens. Enter your AiNKI address and click *Connect*. Needs Firefox 128 or later and an AiNKI server with the REST API (`/api/v1`, including `POST /api/v1/images`).
 
-Run the tests:
+Type check and run the tests:
 
 ```sh
-node --test test/*.test.js
+bun run check
+bun test
 ```
 
 ## Releasing

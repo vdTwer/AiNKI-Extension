@@ -1,40 +1,48 @@
-// @ts-check
 /**
  * The add-card popup. It opens from the toolbar, the shortcut or a
  * right-click, and creates a card only on "Add card" or Ctrl+Enter.
  */
 import { Api, NotConnected, storageStore } from "./lib/api.js";
-import { cardBody, pickDraft, problem } from "./lib/card.js";
+import { cardBody, pickDraft, problem, type Draft } from "./lib/card.js";
 
-/** @typedef {import("./lib/card.js").Draft} Draft */
+/** The element with this id, which popup.html must have, as the kind it must be. */
+function $<T extends HTMLElement>(id: string, kind: new () => T): T {
+  const el = document.getElementById(id);
+  if (!(el instanceof kind)) throw new Error(`popup.html has no ${kind.name} #${id}.`);
+  return el;
+}
 
-/** @param {string} id */
-const $ = (id) => /** @type {any} */ (document.getElementById(id));
+const card = $("card", HTMLFormElement);
+const connectBox = $("connect", HTMLElement);
+const connectWhy = $("connect-why", HTMLElement);
+const deck = $("deck", HTMLSelectElement);
+const front = $("front", HTMLTextAreaElement);
+const back = $("back", HTMLTextAreaElement);
+const imageBox = $("image", HTMLElement);
+const imagePreview = $("image-preview", HTMLImageElement);
+const source = $("source", HTMLElement);
+const add = $("add", HTMLButtonElement);
+const statusLine = $("status", HTMLElement);
+const sides = [...document.querySelectorAll<HTMLInputElement>('input[name="side"]')];
 
 const api = new Api({ store: storageStore(browser.storage.local), fetchFn: (u, i) => fetch(u, i) });
 
-/** @type {Draft} */
-let draft;
+let draft: Draft;
 let busy = false;
 
-/**
- * @param {string} text
- * @param {"" | "ok" | "error"} [kind]
- */
-function status(text, kind = "") {
-  $("status").textContent = text;
-  $("status").className = kind;
+function status(text: string, kind: "" | "ok" | "error" = ""): void {
+  statusLine.textContent = text;
+  statusLine.className = kind;
 }
 
-/** @param {string} [why] */
-function showConnect(why) {
-  $("card").hidden = true;
-  $("connect").hidden = false;
-  if (why) $("connect-why").textContent = why;
+function showConnect(why?: string): void {
+  card.hidden = true;
+  connectBox.hidden = false;
+  if (why) connectWhy.textContent = why;
 }
 
 /** What is selected in the tab, or "" where scripts can't run (about: pages). */
-async function selectionIn(/** @type {number | undefined} */ tabId) {
+async function selectionIn(tabId: number | undefined): Promise<string> {
   if (tabId === undefined) return "";
   try {
     const [r] = await browser.scripting.executeScript({ target: { tabId }, func: () => String(getSelection() ?? "") });
@@ -44,45 +52,42 @@ async function selectionIn(/** @type {number | undefined} */ tabId) {
   }
 }
 
-function keep() {
+function keep(): void {
   browser.storage.session.set({ draft });
 }
 
-function render() {
-  $("front").value = draft.front;
-  $("back").value = draft.back;
-  $("image").hidden = !draft.image;
+function render(): void {
+  front.value = draft.front;
+  back.value = draft.back;
+  imageBox.hidden = !draft.image;
   if (draft.image) {
-    $("image-preview").src = draft.image.src;
-    for (const r of document.querySelectorAll('input[name="side"]')) {
-      /** @type {HTMLInputElement} */ (r).checked = /** @type {HTMLInputElement} */ (r).value === draft.image.side;
-    }
+    imagePreview.src = draft.image.src;
+    for (const r of sides) r.checked = r.value === draft.image.side;
   }
-  $("source").hidden = !draft.source;
-  if (draft.source) $("source").textContent = `Source: ${draft.source.title || draft.source.url}`;
+  source.hidden = !draft.source;
+  if (draft.source) source.textContent = `Source: ${draft.source.title || draft.source.url}`;
 }
 
-async function loadDecks() {
+async function loadDecks(): Promise<void> {
   const decks = await api.decks();
   if (!decks.length) {
     status("Make a deck in AiNKI first.", "error");
-    $("add").disabled = true;
+    add.disabled = true;
     return;
   }
   const { lastDeck } = await browser.storage.local.get("lastDeck");
-  $("deck").replaceChildren(
+  deck.replaceChildren(
     ...decks.map((d) => Object.assign(document.createElement("option"), { value: String(d.id), textContent: d.name })),
   );
-  if (decks.some((d) => d.id === lastDeck)) $("deck").value = String(lastDeck);
+  if (decks.some((d) => d.id === lastDeck)) deck.value = String(lastDeck);
 }
 
-/** @param {string} src */
-async function imageBlob(src) {
-  let res;
+async function imageBlob(src: string): Promise<Blob> {
+  let res: Response;
   try {
     res = await fetch(src, { credentials: "include" });
   } catch (e) {
-    throw new Error(`Could not load the image: ${/** @type {Error} */ (e).message}`);
+    throw new Error(`Could not load the image: ${(e as Error).message}`);
   }
   if (!res.ok) throw new Error(`Could not load the image (HTTP ${res.status}).`);
   return uploadable(await res.blob());
@@ -91,8 +96,7 @@ async function imageBlob(src) {
 /** AiNKI reads PNG, JPEG, GIF and WebP. Anything else (SVG, AVIF) is redrawn as a PNG. */
 const READABLE = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
-/** @param {Blob} blob */
-async function uploadable(blob) {
+async function uploadable(blob: Blob): Promise<Blob> {
   if (READABLE.includes(blob.type)) return blob;
   const url = URL.createObjectURL(blob);
   try {
@@ -103,9 +107,9 @@ async function uploadable(blob) {
     canvas.width = img.naturalWidth || 1200;
     canvas.height = img.naturalHeight || 800;
     canvas.getContext("2d")?.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const png = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
     if (!png) throw new Error("empty");
-    return /** @type {Blob} */ (png);
+    return png;
   } catch {
     throw new Error("This picture's format can't be read. Try another image.");
   } finally {
@@ -113,18 +117,18 @@ async function uploadable(blob) {
   }
 }
 
-async function save() {
+async function save(): Promise<void> {
   if (busy) return;
   const why = problem(draft);
   if (why) {
     status(why, "error");
-    $("front").focus();
+    front.focus();
     return;
   }
-  const deckId = Number($("deck").value);
-  const deckName = $("deck").selectedOptions[0]?.textContent ?? "";
+  const deckId = Number(deck.value);
+  const deckName = deck.selectedOptions[0]?.textContent ?? "";
   busy = true;
-  $("add").disabled = true;
+  add.disabled = true;
   status("Adding…");
   try {
     const imageId = draft.image ? (await api.uploadImage(await imageBlob(draft.image.src))).image_id : undefined;
@@ -136,27 +140,27 @@ async function save() {
   } catch (e) {
     // The draft stays saved, so nothing typed is lost.
     if (e instanceof NotConnected) showConnect(e.message);
-    else status(/** @type {Error} */ (e).message, "error");
+    else status((e as Error).message, "error");
     busy = false;
-    $("add").disabled = false;
+    add.disabled = false;
   }
 }
 
-function wire() {
-  $("front").addEventListener("input", () => ((draft.front = $("front").value), keep()));
-  $("back").addEventListener("input", () => ((draft.back = $("back").value), keep()));
-  for (const r of document.querySelectorAll('input[name="side"]')) {
-    r.addEventListener("change", (e) => {
-      if (draft.image) draft.image.side = /** @type {HTMLInputElement} */ (e.target).value === "back" ? "back" : "front";
+function wire(): void {
+  front.addEventListener("input", () => ((draft.front = front.value), keep()));
+  back.addEventListener("input", () => ((draft.back = back.value), keep()));
+  for (const r of sides) {
+    r.addEventListener("change", () => {
+      if (draft.image) draft.image.side = r.value === "back" ? "back" : "front";
       keep();
     });
   }
-  $("image-remove").addEventListener("click", () => {
+  $("image-remove", HTMLButtonElement).addEventListener("click", () => {
     delete draft.image;
     keep();
     render();
   });
-  $("card").addEventListener("submit", (/** @type {Event} */ e) => {
+  card.addEventListener("submit", (e) => {
     e.preventDefault();
     save();
   });
@@ -166,37 +170,37 @@ function wire() {
       save();
     }
   });
-  $("settings").addEventListener("click", () => {
+  $("settings", HTMLButtonElement).addEventListener("click", () => {
     browser.runtime.openOptionsPage();
     window.close();
   });
-  $("open-options").addEventListener("click", () => {
+  $("open-options", HTMLButtonElement).addEventListener("click", () => {
     browser.runtime.openOptionsPage();
     window.close();
   });
 }
 
-async function main() {
+async function main(): Promise<void> {
   wire();
   const { session } = await browser.storage.local.get("session");
   if (!session) return showConnect();
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-  const pending = await browser.runtime.sendMessage("take-pending");
-  const { draft: saved } = await browser.storage.session.get("draft");
+  const pending: Draft | null = await browser.runtime.sendMessage("take-pending");
+  const saved = (await browser.storage.session.get("draft"))["draft"] as Draft | undefined;
   draft = pickDraft(pending ?? saved, pending ? "" : await selectionIn(tab?.id), tab ?? {});
   keep();
   render();
-  $("card").hidden = false;
-  $("front").focus();
+  card.hidden = false;
+  front.focus();
   try {
     await loadDecks();
   } catch (e) {
     if (e instanceof NotConnected) showConnect(e.message);
-    else status(`Could not load your decks: ${/** @type {Error} */ (e).message}`, "error");
+    else status(`Could not load your decks: ${(e as Error).message}`, "error");
   }
 }
 
 main().catch((e) => {
-  $("card").hidden = false;
+  card.hidden = false;
   status(String(e?.message ?? e), "error");
 });
