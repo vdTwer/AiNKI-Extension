@@ -16,6 +16,10 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      # web-ext is a Node program: only signing runs on Node.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -30,17 +34,23 @@ jobs:
           else
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Unit tests
+      - name: Build and test
         if: steps.check.outputs.new == 'true'
-        run: node --test test/*.test.js
+        run: |
+          bun install --frozen-lockfile
+          bun run check
+          bun test
+          bun run build
       - name: Sign on addons.mozilla.org
         if: steps.check.outputs.new == 'true'
         env:
           WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
           WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
         run: |
-          npx --yes web-ext@8.3.0 sign --channel=unlisted --source-dir=. --artifacts-dir=signed \
-            --ignore-files "test/**" ".github/**" "README.md" "LICENSE"
+          # dist/ is compiled TypeScript, so AMO gets the source it came from.
+          git archive --format=zip -o source.zip HEAD
+          bun x web-ext sign --channel=unlisted --source-dir=dist --artifacts-dir=signed \
+            --upload-source-code=source.zip
           mv signed/*.xpi ainki.xpi
       - name: Publish the release
         if: steps.check.outputs.new == 'true'
