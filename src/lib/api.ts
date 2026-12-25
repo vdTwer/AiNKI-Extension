@@ -89,12 +89,13 @@ export class Api {
     return res.json();
   }
 
-  decks(): Promise<{ id: number; name: string }[]> {
-    return this.call("GET", "/decks");
+  /** Every tag the token sees, with what carries it. */
+  tags(): Promise<{ tag: string; questions: number; open_questions: number; docs: number; paused: boolean }[]> {
+    return this.call("GET", "/tags");
   }
 
-  createCard(deckId: number, card: CardBody): Promise<unknown> {
-    return this.call("POST", `/decks/${deckId}/cards`, { json: card });
+  createCard(card: CardBody): Promise<unknown> {
+    return this.call("POST", "/cards", { json: card });
   }
 
   uploadImage(blob: Blob): Promise<{ image_id: string }> {

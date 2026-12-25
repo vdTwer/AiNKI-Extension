@@ -17,6 +17,8 @@ export interface Draft {
   source?: Source;
   /** Just made from a right-click; beats a saved draft. */
   fresh?: boolean;
+  /** The tags as typed: words split by spaces or commas. */
+  tags?: string;
 }
 
 export interface CardBody {
@@ -24,6 +26,7 @@ export interface CardBody {
   back: string;
   front_image_id?: string;
   back_image_id?: string;
+  tags?: string[];
 }
 
 /** The page a draft comes from. Firefox leaves either field out where it has none. */
@@ -68,12 +71,39 @@ export function problem(d: Draft): string | null {
 }
 
 /**
- * The request body for POST /decks/{id}/cards.
+ * The request body for POST /cards.
  * @param imageId  The uploaded image, if the draft has one.
  */
 export function cardBody(d: Draft, imageId?: string): CardBody {
   const back = [d.back.trim(), d.source ? sourceLink(d.source) : ""].filter(Boolean).join("\n\n");
   const body: CardBody = { front: d.front.trim(), back };
+  const tags = parseTags(d.tags ?? "");
+  if (tags.length) body.tags = tags;
   if (imageId && d.image) body[d.image.side === "front" ? "front_image_id" : "back_image_id"] = imageId;
   return body;
+}
+
+/** One typed word as AiNKI compares tags: lower case, no leading #. */
+function tagWord(w: string): string {
+  return w.replace(/^#+/, "").toLowerCase();
+}
+
+/**
+ * The tags in what was typed, in order and without repeats. AiNKI checks
+ * each one and says which word isn't a tag.
+ */
+export function parseTags(text: string): string[] {
+  return [...new Set(text.split(/[\s,]+/).map(tagWord).filter(Boolean))];
+}
+
+/**
+ * What the tags field can complete to: the text with its last word
+ * finished as each known tag that starts with it and isn't written yet.
+ */
+export function tagChoices(text: string, known: readonly string[]): string[] {
+  const cut = text.search(/[^\s,]*$/);
+  const before = text.slice(0, cut);
+  const word = tagWord(text.slice(cut));
+  const written = new Set(parseTags(before));
+  return known.filter((t) => t.startsWith(word) && !written.has(t)).map((t) => before + t);
 }
