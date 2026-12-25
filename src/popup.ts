@@ -1,9 +1,10 @@
 /**
  * The add-card popup. It opens from the toolbar, the shortcut or a
- * right-click, and creates a card only on "Add card" or Ctrl+Enter.
+ * right-click, and creates a card only on "Add card" or Ctrl+Enter. The
+ * tags field starts empty with each new draft, as on AiNKI's Add page.
  */
 import { Api, NotConnected, storageStore } from "./lib/api.js";
-import { cardBody, pickDraft, problem, type Draft } from "./lib/card.js";
+import { cardBody, parseTags, pickDraft, problem, tagChoices, type Draft } from "./lib/card.js";
 
 /** The element with this id, which popup.html must have, as the kind it must be. */
 function $<T extends HTMLElement>(id: string, kind: new () => T): T {
@@ -15,9 +16,10 @@ function $<T extends HTMLElement>(id: string, kind: new () => T): T {
 const card = $("card", HTMLFormElement);
 const connectBox = $("connect", HTMLElement);
 const connectWhy = $("connect-why", HTMLElement);
-const deck = $("deck", HTMLSelectElement);
 const front = $("front", HTMLTextAreaElement);
 const back = $("back", HTMLTextAreaElement);
+const tags = $("tags", HTMLInputElement);
+const tagList = $("tag-list", HTMLDataListElement);
 const imageBox = $("image", HTMLElement);
 const imagePreview = $("image-preview", HTMLImageElement);
 const source = $("source", HTMLElement);
@@ -29,6 +31,8 @@ const api = new Api({ store: storageStore(browser.storage.local), fetchFn: (u, i
 
 let draft: Draft;
 let busy = false;
+/** The tags AiNKI knows, for completion. */
+let known: string[] = [];
 
 function status(text: string, kind: "" | "ok" | "error" = ""): void {
   statusLine.textContent = text;
@@ -59,6 +63,8 @@ function keep(): void {
 function render(): void {
   front.value = draft.front;
   back.value = draft.back;
+  tags.value = draft.tags ?? "";
+  offerTags();
   imageBox.hidden = !draft.image;
   if (draft.image) {
     imagePreview.src = draft.image.src;
@@ -68,18 +74,16 @@ function render(): void {
   if (draft.source) source.textContent = `Source: ${draft.source.title || draft.source.url}`;
 }
 
-async function loadDecks(): Promise<void> {
-  const decks = await api.decks();
-  if (!decks.length) {
-    status("Make a deck in AiNKI first.", "error");
-    add.disabled = true;
-    return;
-  }
-  const { lastDeck } = await browser.storage.local.get("lastDeck");
-  deck.replaceChildren(
-    ...decks.map((d) => Object.assign(document.createElement("option"), { value: String(d.id), textContent: d.name })),
+/** The datalist offers the known tags that finish the word being typed. */
+function offerTags(): void {
+  tagList.replaceChildren(
+    ...tagChoices(tags.value, known).map((v) => Object.assign(document.createElement("option"), { value: v })),
   );
-  if (decks.some((d) => d.id === lastDeck)) deck.value = String(lastDeck);
+}
+
+async function loadTags(): Promise<void> {
+  known = (await api.tags()).map((t) => t.tag);
+  offerTags();
 }
 
 async function imageBlob(src: string): Promise<Blob> {
@@ -125,17 +129,15 @@ async function save(): Promise<void> {
     front.focus();
     return;
   }
-  const deckId = Number(deck.value);
-  const deckName = deck.selectedOptions[0]?.textContent ?? "";
   busy = true;
   add.disabled = true;
   status("Adding…");
   try {
     const imageId = draft.image ? (await api.uploadImage(await imageBlob(draft.image.src))).image_id : undefined;
-    await api.createCard(deckId, cardBody(draft, imageId));
-    await browser.storage.local.set({ lastDeck: deckId });
+    await api.createCard(cardBody(draft, imageId));
     await browser.storage.session.remove("draft");
-    status(`Added to ${deckName}.`, "ok");
+    const tagged = parseTags(draft.tags ?? "");
+    status(tagged.length ? `Added, tagged ${tagged.join(" ")}.` : "Added.", "ok");
     setTimeout(() => window.close(), 1200);
   } catch (e) {
     // The draft stays saved, so nothing typed is lost.
@@ -149,6 +151,11 @@ async function save(): Promise<void> {
 function wire(): void {
   front.addEventListener("input", () => ((draft.front = front.value), keep()));
   back.addEventListener("input", () => ((draft.back = back.value), keep()));
+  tags.addEventListener("input", () => {
+    draft.tags = tags.value;
+    keep();
+    offerTags();
+  });
   for (const r of sides) {
     r.addEventListener("change", () => {
       if (draft.image) draft.image.side = r.value === "back" ? "back" : "front";
@@ -192,11 +199,14 @@ async function main(): Promise<void> {
   render();
   card.hidden = false;
   front.focus();
+  // Decks are gone from AiNKI; forget the one this popup used to remember.
+  await browser.storage.local.remove("lastDeck");
   try {
-    await loadDecks();
+    await loadTags();
   } catch (e) {
+    // Adding still works without completion.
     if (e instanceof NotConnected) showConnect(e.message);
-    else status(`Could not load your decks: ${(e as Error).message}`, "error");
+    else status(`Could not load your tags: ${(e as Error).message}`, "error");
   }
 }
 

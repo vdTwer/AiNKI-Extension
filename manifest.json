@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AiNKI",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Turn selected text and images on any page into AiNKI flashcards.",
   "browser_specific_settings": {
     "gecko": {
