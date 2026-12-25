@@ -14,14 +14,16 @@ header {
 #connect, #card { padding: 20px; }
 #connect p { margin: 0 0 16px; color: var(--muted); }
 
-/* "Into Spanish": the deck as a quiet line, not a box. */
-label.deck {
+/* Tags as a quiet line under the back, not a box. */
+label.tags {
   display: flex;
   align-items: baseline;
   gap: 6px;
+  margin: 12px 0 0;
   font-size: 13px;
   color: var(--muted);
-  & select {
+  & input {
+    flex: 1;
     width: auto;
     height: auto;
     margin: 0;
@@ -30,7 +32,7 @@ label.deck {
     border-bottom: 1px dotted var(--faint);
     border-radius: 0;
     color: var(--ink);
-    font-size: 13px;
+    font: 13px var(--mono);
   }
 }
 

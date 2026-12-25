@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cardBody, newDraft, pickDraft, problem, sourceLink } from "../src/lib/card.js";
+import { cardBody, newDraft, parseTags, pickDraft, problem, sourceLink, tagChoices } from "../src/lib/card.js";
 
 const tab = { title: "Robins – Wikipedia", url: "https://en.wikipedia.org/wiki/Robin" };
 
@@ -56,4 +56,24 @@ test("a new selection starts over, no selection brings the draft back", () => {
   assert.equal(pickDraft(saved, "", tab).front, "half written");
   assert.equal(pickDraft(saved, " old ", tab).front, "half written");
   assert.deepEqual(pickDraft(undefined, "", tab), newDraft(tab));
+});
+
+test("tags are words, split by spaces or commas, without # and repeats", () => {
+  assert.deepEqual(parseTags(" #Languages/Spanish, verbs  verbs,, "), ["languages/spanish", "verbs"]);
+  assert.deepEqual(parseTags("   "), []);
+});
+
+test("the tags go along only when there are some", () => {
+  const d = { ...newDraft({}), front: "ser", back: "to be" };
+  assert.deepEqual(cardBody(d), { front: "ser", back: "to be" });
+  d.tags = "languages/spanish verbs";
+  assert.deepEqual(cardBody(d), { front: "ser", back: "to be", tags: ["languages/spanish", "verbs"] });
+});
+
+test("completion finishes the last word and skips tags already written", () => {
+  const known = ["biology", "languages/spanish", "languages/german", "verbs"];
+  assert.deepEqual(tagChoices("verbs lang", known), ["verbs languages/spanish", "verbs languages/german"]);
+  assert.deepEqual(tagChoices("verbs ", known), ["verbs biology", "verbs languages/spanish", "verbs languages/german"]);
+  assert.deepEqual(tagChoices("", known), known);
+  assert.deepEqual(tagChoices("#Bio", known), ["biology"]);
 });

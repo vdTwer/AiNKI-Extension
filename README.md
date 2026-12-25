@@ -1,6 +1,6 @@
 # AiNKI for Firefox
 
-Turn what you read into flashcards. Select text or right-click an image on any page, write the question, and the card lands in your [AiNKI](https://github.com/vdTwer/AiNKI) deck with a link back to the page.
+Turn what you read into flashcards. Select text or right-click an image on any page, write the question, add tags if you like, and the card lands in your [AiNKI](https://github.com/vdTwer/AiNKI) with a link back to the page.
 
 ## Features
 
@@ -8,9 +8,10 @@ Turn what you read into flashcards. Select text or right-click an image on any p
 - **Selection to card.** Select text and press <kbd>Alt+Shift+A</kbd>, click the toolbar button, or right-click → *Add selection to AiNKI*. The selection fills the back; you write the front.
 - **Image to card.** Right-click an image → *Add image to AiNKI*, and put it on the front or the back.
 - **Never saved by accident.** A card is created only when you press *Add card* or <kbd>Ctrl+Enter</kbd>. A plain Enter is a new line.
-- **Remembers.** Your last deck, and your unsaved draft if the popup closes.
+- **Tags.** Type them under the back, separated by spaces or commas; your AiNKI tags complete as you type. The field starts empty with each new card, as on AiNKI's Add page.
+- **Remembers.** Your unsaved draft, tags included, if the popup closes.
 - **Source link.** Every card ends with `Source: [page title](url)`.
-- **Clear feedback.** "Added to Birds." or the reason it failed; the draft stays until it is saved.
+- **Clear feedback.** "Added, tagged birds." or the reason it failed; the draft stays until it is saved.
 
 ## How it works
 

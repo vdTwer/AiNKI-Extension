@@ -15,7 +15,6 @@
   </section>
 
   <form id="card" hidden>
-    <label class="deck">Into <select id="deck" required></select></label>
     <label class="face">Front <textarea id="front" rows="2" placeholder="The question you'll be asked"></textarea></label>
     <div id="image" hidden>
       <img id="image-preview" alt="The picture for this card">
@@ -27,6 +26,8 @@
       </div>
     </div>
     <label class="face">Back <textarea id="back" rows="5"></textarea></label>
+    <label class="tags">Tags <input id="tags" list="tag-list" autocomplete="off" spellcheck="false" placeholder="none"></label>
+    <datalist id="tag-list"></datalist>
     <p id="source" class="muted" hidden></p>
     <div class="actions">
       <button id="add" type="submit" class="primary">Add card</button>
